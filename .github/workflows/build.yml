@@ -5,6 +5,12 @@ on:
     branches: [main]
   pull_request:
   workflow_dispatch:
+    inputs:
+      runner:
+        description: "Runner label, e.g. macos-15, macos-15-intel, macos-26"
+        required: false
+        default: "macos-15"
+        type: string
 
 env:
   # Optional: pin Dobby to a commit or tag you have tested. Empty means the default branch.
@@ -12,7 +18,7 @@ env:
 
 jobs:
   ios-dylib:
-    runs-on: macos-15
+    runs-on: ${{ inputs.runner || 'macos-15' }}
 
     steps:
       - name: Checkout
