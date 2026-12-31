@@ -19,8 +19,10 @@ set(CMAKE_OSX_DEPLOYMENT_TARGET "${_ios_min}" CACHE STRING "" FORCE)
 
 set(CMAKE_C_COMPILER clang)
 set(CMAKE_CXX_COMPILER clang++)
+set(CMAKE_ASM_COMPILER clang)
 set(CMAKE_C_COMPILER_TARGET "${_ios_triple}")
 set(CMAKE_CXX_COMPILER_TARGET "${_ios_triple}")
+set(CMAKE_ASM_COMPILER_TARGET "${_ios_triple}")
 
 set(CMAKE_CXX_FLAGS_INIT "-stdlib=libc++")
 set(CMAKE_EXE_LINKER_FLAGS_INIT "-fuse-ld=lld")
@@ -29,6 +31,9 @@ set(CMAKE_SHARED_LINKER_FLAGS_INIT "-fuse-ld=lld -Wl,-adhoc_codesign")
 
 set(CMAKE_AR llvm-ar CACHE FILEPATH "" FORCE)
 set(CMAKE_RANLIB llvm-ranlib CACHE FILEPATH "" FORCE)
+set(CMAKE_LIBTOOL llvm-libtool-darwin CACHE FILEPATH "" FORCE)
+set(CMAKE_INSTALL_NAME_TOOL llvm-install-name-tool CACHE FILEPATH "" FORCE)
+set(CMAKE_LIPO llvm-lipo CACHE FILEPATH "" FORCE)
 
 # The compiler check must not try to link and run an executable for the device.
 set(CMAKE_TRY_COMPILE_TARGET_TYPE STATIC_LIBRARY)
