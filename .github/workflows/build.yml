@@ -9,7 +9,7 @@ on:
       runner:
         description: "Runner label, e.g. macos-15, macos-15-intel, macos-26"
         required: false
-        default: "macos-latest"
+        default: "macos-26"
         type: string
 
 env:
