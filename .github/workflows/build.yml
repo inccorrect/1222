@@ -12,11 +12,11 @@ env:
 
 jobs:
   ios-dylib:
-    runs-on: macos-14
+    runs-on: macos-15
 
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
         with:
           submodules: recursive
 
@@ -56,7 +56,7 @@ jobs:
           file out/libFogReveal.dylib
 
       - name: Upload artifact
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: libFogReveal-ios-arm64
           path: out/libFogReveal.dylib
