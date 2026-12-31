@@ -1,0 +1,63 @@
+name: build
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+env:
+  # Optional: pin Dobby to a commit or tag you have tested. Empty means the default branch.
+  DOBBY_REF: ""
+
+jobs:
+  ios-dylib:
+    runs-on: macos-14
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          submodules: recursive
+
+      - name: Fetch Dobby if it is not a submodule
+        run: |
+          if [ ! -f third_party/Dobby/CMakeLists.txt ]; then
+            mkdir -p third_party
+            rm -rf third_party/Dobby
+            git clone --recursive https://github.com/jmpews/Dobby third_party/Dobby
+            if [ -n "$DOBBY_REF" ]; then
+              git -C third_party/Dobby checkout "$DOBBY_REF"
+              git -C third_party/Dobby submodule update --init --recursive
+            fi
+          fi
+          git -C third_party/Dobby rev-parse HEAD
+
+      - name: Configure
+        run: |
+          cmake -S . -B build -G Xcode \
+            -DCMAKE_SYSTEM_NAME=iOS \
+            -DCMAKE_OSX_SYSROOT=iphoneos \
+            -DCMAKE_OSX_ARCHITECTURES=arm64 \
+            -DCMAKE_OSX_DEPLOYMENT_TARGET=14.0 \
+            -DCMAKE_XCODE_ATTRIBUTE_CODE_SIGNING_ALLOWED=NO
+
+      - name: Build
+        run: cmake --build build --config Release
+
+      - name: Locate and ad-hoc sign the dylib
+        run: |
+          DYLIB="$(find build -name libFogReveal.dylib -type f | head -n 1)"
+          test -n "$DYLIB"
+          mkdir -p out
+          cp "$DYLIB" out/libFogReveal.dylib
+          codesign -f -s - out/libFogReveal.dylib
+          lipo -info out/libFogReveal.dylib
+          file out/libFogReveal.dylib
+
+      - name: Upload artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: libFogReveal-ios-arm64
+          path: out/libFogReveal.dylib
+          if-no-files-found: error
