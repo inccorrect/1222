@@ -1,30 +1,41 @@
-name: build
+name: build-linux
 
 on:
   push:
     branches: [main]
   pull_request:
   workflow_dispatch:
-    inputs:
-      runner:
-        description: "Runner label, e.g. macos-15, macos-15-intel, macos-26"
-        required: false
-        default: "macos-26"
-        type: string
 
 env:
   # Optional: pin Dobby to a commit or tag you have tested. Empty means the default branch.
   DOBBY_REF: ""
+  # Optional repository secret: direct URL of a tarball that contains an iPhoneOS*.sdk directory.
+  # When it is empty, the newest iPhoneOS*.sdk from the public theos/sdks repository is used.
+  IOS_SDK_URL: ${{ secrets.IOS_SDK_URL }}
 
 jobs:
-  ios-dylib:
-    runs-on: ${{ inputs.runner || 'macos-26' }}
+  ios-dylib-linux:
+    runs-on: ubuntu-24.04
 
     steps:
       - name: Checkout
         uses: actions/checkout@v7
         with:
           submodules: recursive
+
+      - name: Install toolchain
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y clang lld llvm ninja-build file
+          LLVM_BIN="$(ls -d /usr/lib/llvm-*/bin | sort -V | tail -n 1)"
+          echo "$LLVM_BIN" >> "$GITHUB_PATH"
+          echo "Using $LLVM_BIN"
+
+      - name: Show tool versions
+        run: |
+          clang --version
+          ld64.lld --version || true
+          command -v llvm-libtool-darwin llvm-ar llvm-ranlib llvm-objdump
 
       - name: Fetch Dobby if it is not a submodule
         run: |
@@ -39,31 +50,69 @@ jobs:
           fi
           git -C third_party/Dobby rev-parse HEAD
 
+      - name: Fetch iOS SDK
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/sdk"
+          cd "$RUNNER_TEMP/sdk"
+          if [ -n "${IOS_SDK_URL:-}" ]; then
+            curl -fL "$IOS_SDK_URL" -o sdk.archive
+            mkdir extracted
+            tar -xf sdk.archive -C extracted
+            SDK="$(find extracted -maxdepth 4 -type d -name 'iPhoneOS*.sdk' | sort -V | tail -n 1)"
+            test -n "$SDK"
+            SDK="$(realpath "$SDK")"
+          else
+            git clone --depth=1 --filter=blob:none --sparse https://github.com/theos/sdks sdks
+            cd sdks
+            NAME="$(git ls-tree --name-only HEAD | grep -E '^iPhoneOS[0-9.]+\.sdk$' | sort -V | tail -n 1)"
+            test -n "$NAME"
+            git sparse-checkout set "$NAME"
+            SDK="$PWD/$NAME"
+          fi
+          test -d "$SDK"
+          echo "Using SDK: $SDK"
+          echo "IOS_SDK_PATH=$SDK" >> "$GITHUB_ENV"
+
+      - name: Validate SDK contents
+        run: |
+          set -euo pipefail
+          for p in usr/include/mach-o/dyld.h usr/include/os/log.h usr/include/c++/v1/optional usr/lib/libc++.tbd usr/lib/libSystem.tbd; do
+            if [ ! -e "$IOS_SDK_PATH/$p" ]; then
+              echo "::error::SDK is missing $p"
+              exit 1
+            fi
+          done
+
       - name: Configure
         run: |
-          cmake -S . -B build -G Xcode \
-            -DCMAKE_SYSTEM_NAME=iOS \
-            -DCMAKE_OSX_SYSROOT=iphoneos \
-            -DCMAKE_OSX_ARCHITECTURES=arm64 \
-            -DCMAKE_OSX_DEPLOYMENT_TARGET=14.0 \
-            -DCMAKE_XCODE_ATTRIBUTE_CODE_SIGNING_ALLOWED=NO
+          cmake -S . -B build -G Ninja \
+            -DCMAKE_TOOLCHAIN_FILE="$PWD/cmake/linux-ios-toolchain.cmake" \
+            -DIOS_SDK_PATH="$IOS_SDK_PATH" \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DCMAKE_LIBTOOL="$(command -v llvm-libtool-darwin)"
 
       - name: Build
-        run: cmake --build build --config Release
+        run: cmake --build build
 
-      - name: Locate and ad-hoc sign the dylib
+      - name: Check the result
         run: |
+          set -euo pipefail
           DYLIB="$(find build -name libFogReveal.dylib -type f | head -n 1)"
           test -n "$DYLIB"
           mkdir -p out
           cp "$DYLIB" out/libFogReveal.dylib
-          codesign -f -s - out/libFogReveal.dylib
-          lipo -info out/libFogReveal.dylib
           file out/libFogReveal.dylib
+          file out/libFogReveal.dylib | grep -q arm64
+          if llvm-objdump --macho --private-headers out/libFogReveal.dylib | grep -q LC_CODE_SIGNATURE; then
+            echo "code signature present"
+          else
+            echo "::warning::no LC_CODE_SIGNATURE found, sign the dylib (for example with ldid -S) before loading it on a device"
+          fi
 
       - name: Upload artifact
         uses: actions/upload-artifact@v7
         with:
-          name: libFogReveal-ios-arm64
+          name: libFogReveal-ios-arm64-linux
           path: out/libFogReveal.dylib
           if-no-files-found: error
