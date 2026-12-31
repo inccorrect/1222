@@ -70,9 +70,10 @@ void Install() {
     Log("prologue check skipped, kExpectedPrologue is unset");
   }
 
+  const auto fake = reinterpret_cast<void*>(reinterpret_cast<std::uintptr_t>(HookedManagedTick));
   const int status = DobbyHook(reinterpret_cast<void*>(target),
-                               reinterpret_cast<dobby_dummy_func_t>(&HookedManagedTick),
-                               reinterpret_cast<dobby_dummy_func_t*>(&g_originalManagedTick));
+                               fake,
+                               reinterpret_cast<void**>(&g_originalManagedTick));
   if (status != 0 || g_originalManagedTick == nullptr) {
     Log("DobbyHook failed, nothing hooked");
     return;
